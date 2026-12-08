@@ -17,7 +17,8 @@
 
 ## Установка на любую Windows-машину
 
-Распаковать [dist/Clearwater-Wallpaper.zip](dist) и запустить `install.cmd`.
+Скачать [Clearwater-Wallpaper.zip](https://github.com/amrytov/clearwater/releases/latest/download/Clearwater-Wallpaper.zip),
+распаковать и запустить `install.cmd`.
 
 Скрипт найдёт Lively Wallpaper (или поставит его, ~210 МБ), положит обе сцены в
 библиотеку, включит ту, что нужна, и настроит автозапуск. Нужен Windows 10/11 x64,
