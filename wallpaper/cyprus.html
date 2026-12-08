@@ -58,9 +58,20 @@ window.addEventListener('error', e => fail(e.message + (e.filename? `\n  @ ${e.f
 const Q = new URLSearchParams(location.search);
 const FIXED_T = Q.has('t') ? parseFloat(Q.get('t')) : null;
 const DEBUG = Q.has('debug');
-const WALL = !Q.has('interactive');                            // wallpaper mode: no pointer input, ambient ripples
-const FPS_CAP = Q.has('fps') ? parseFloat(Q.get('fps')) : 60;  // wallpaper default: 60, pass fps=0 to uncap
-const FIXED_Q = Q.has('q') ? parseFloat(Q.get('q')) : null;    // fixed render scale, disables adaptive quality
+const WALL = !Q.has('interactive');                            // wallpaper mode: ambient ripples, no hint bubble
+let FPS_CAP = Q.has('fps') ? parseFloat(Q.get('fps')) : 60;    // wallpaper default: 60, pass fps=0 to uncap
+let FIXED_Q = Q.has('q') ? parseFloat(Q.get('q')) : null;      // fixed render scale, disables adaptive quality
+
+// live settings: URL params give the initial values, Lively properties override them at runtime
+const clamp01 = v => Math.min(1, Math.max(0, isFinite(v) ? v : 0));
+const S = {
+  clouds:  Q.has('clouds')  ? clamp01(parseFloat(Q.get('clouds')))  : 0.42,   // 0..1 cloud cover
+  haze:    Q.has('haze')    ? clamp01(parseFloat(Q.get('haze')))    : 0.30,   // 0..1 distance haze
+  waves:   Q.has('waves')   ? Math.min(1.8, Math.max(0.15, parseFloat(Q.get('waves')))) : 1.0,
+  pan:     Q.get('pan') !== '0',                                              // drag with the mouse to look around
+  ripples: Q.get('ripples') !== '0',                                          // ambient ripples in wallpaper mode
+  credit:  !Q.has('nocredit')
+};
 
 const canvas = document.getElementById('c');
 const gl = canvas.getContext('webgl2', { antialias:false, alpha:false, depth:false, stencil:false, powerPreference:'high-performance', preserveDrawingBuffer: FIXED_T!==null });
@@ -175,7 +186,7 @@ const fftB = rt(N,N,FFT_FMT,{filter:gl.NEAREST, wrap:gl.REPEAT});
 const surfRT = rt(N,N,gl.RGBA16F,{wrap:gl.REPEAT, mip:true, aniso:8});
 
 const pSpec = prog(VS, HEAD+`
-uniform sampler2D uH0; uniform float uT, uL;
+uniform sampler2D uH0; uniform float uT, uL, uWave;
 vec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }
 void main(){
   ivec2 id = ivec2(gl_FragCoord.xy);
@@ -189,7 +200,7 @@ void main(){
   vec2 H = cmul(s.xy, vec2(c,sn)) + cmul(s.zw, vec2(c,-sn));
   vec2 C1 = H - k.x*H;                    // h + i*dh/dx
   vec2 C2 = vec2(-k.y*H.y, k.y*H.x);      // dh/dz
-  o = vec4(C1, C2);
+  o = vec4(C1, C2) * uWave;
 }`, 'spectrum');
 
 const pFFT = prog(VS, HEAD+`
@@ -220,7 +231,7 @@ void main(){
 
 function runFFT(t){
   gl.disable(gl.BLEND);
-  target(fftA); gl.useProgram(pSpec.p); bindT(0,h0Tex); gl.uniform1i(pSpec.u.uH0,0); gl.uniform1f(pSpec.u.uT,t); gl.uniform1f(pSpec.u.uL,L); fullscreen();
+  target(fftA); gl.useProgram(pSpec.p); bindT(0,h0Tex); gl.uniform1i(pSpec.u.uH0,0); gl.uniform1f(pSpec.u.uT,t); gl.uniform1f(pSpec.u.uL,L); gl.uniform1f(pSpec.u.uWave, S.waves); fullscreen();
   gl.useProgram(pFFT.p); gl.uniform1i(pFFT.u.uSrc,0);
   let src=fftA, dst=fftB;
   for (let horiz=1; horiz>=0; horiz--) for (let s=0;s<LOGN;s++){
@@ -360,6 +371,7 @@ const pMain = prog(VS, HEAD+`
 uniform sampler2D uSurf, uCaus, uPeb, uRip, uPebN;
 uniform vec3 uCam, uR, uU, uF, uSun;
 uniform float uTanF, uAspect, uL, uDepth, uTime, uRipSize;
+uniform float uCloud, uHaze;                  // live settings: cloud cover, distance haze
 uniform vec2 uCausShift, uRipCenter;
 
 const float IOR = 1.3335;
@@ -373,31 +385,30 @@ float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+3
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.-2.*f);
   return mix(mix(hash12(i),hash12(i+vec2(1,0)),u.x), mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),u.x), u.y); }
 
-float ridge(float a){ // periodic headland silhouette, elevation in radians (~1.5-4 deg)
-  return 0.040 + 0.016*sin(a*2.0+0.7) + 0.011*sin(a*5.0+2.1) + 0.006*sin(a*11.0+0.3) + 0.003*sin(a*23.0+1.7);
-}
 float fbm2(vec2 p){ float v=0., a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p=p*2.03+17.1; a*=0.5; } return v; }
 vec3 sky(vec3 d){
   float e = d.y;
   float mu = dot(d, uSun);
-  vec3 zen = vec3(0.10, 0.26, 0.62), hor = vec3(0.70, 0.80, 0.88);
-  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.38));
-  c += vec3(1.0, 0.84, 0.62) * (0.14*pow(max(mu,0.),6.) + 0.16*pow(max(mu,0.),90.) + 1.3*pow(max(mu,0.),2400.));
-  // distant headland: pine canopy over pale limestone, softened by ~2 km of air
-  float a = atan(d.z, d.x);
-  float r = ridge(a) + 0.0045*(vnoise(vec2(a*260.0, 0.0))-0.5) + 0.002*(vnoise(vec2(a*900.0, 3.0))-0.5);
-  float back = smoothstep(-0.3, 0.95, dot(normalize(vec2(d.x,d.z)+1e-5), normalize(vec2(uSun.x,uSun.z))));
-  float u = clamp(e / max(r, 1e-3), 0.0, 1.0);
-  vec2 q = vec2(a*420.0, e*420.0);
-  float tex = fbm2(q);
-  vec3 pine = vec3(0.045, 0.070, 0.042) * (0.6 + 0.8*tex);
-  vec3 rock = vec3(0.30, 0.28, 0.23) * (0.55 + 0.7*fbm2(q*1.7+5.0));
-  float cliff = smoothstep(0.42, 0.18, u + 0.25*(tex-0.5)) * smoothstep(0.35, 0.75, vnoise(vec2(a*18.0, 1.0)));
-  vec3 land = mix(pine, rock, cliff);
-  land *= mix(1.0, 0.55, back);                         // backlit toward the sun
-  land = mix(land, hor*0.92, 0.38 + 0.25*back);          // aerial perspective
-  float w = fwidth(e)*1.2 + 2e-4;
-  c = mix(c, land, smoothstep(r+w, r-w, e) * step(-0.3, e));
+  vec3 zen = vec3(0.055, 0.20, 0.60), hor = vec3(0.40, 0.59, 0.83);
+  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.34));
+  c += vec3(1.0, 0.84, 0.62) * (0.09*pow(max(mu,0.),8.) + 0.12*pow(max(mu,0.),110.) + 1.1*pow(max(mu,0.),2400.));
+  // fair-weather clouds: soft cumulus on one high plane, drifting slowly
+  if (uCloud > 0.001 && e > 0.03){
+    vec2 p = d.xz/(e + 0.13);                         // smooth plane projection: no fold at the horizon
+    p = p*0.95 + vec2(uTime*0.0021, uTime*0.0009);
+    float field = fbm2(p*0.55 + 3.7);                 // where the cloud streets sit
+    float shape = fbm2(p*1.85 + 11.0);
+    float n = field*0.62 + shape*0.38 + 0.12*(vnoise(p*5.5) - 0.5);
+    float cover = 0.66 - 0.30*clamp(uCloud, 0.0, 1.0);
+    float cl = smoothstep(cover, cover + 0.11, n) * (0.60 + 0.40*uCloud);
+    cl *= smoothstep(0.05, 0.17, e);                  // keep the horizon band clean
+    if (cl > 0.0){
+      float side = pow(max(mu, 0.0), 3.0);
+      vec3 cc = mix(vec3(0.52, 0.61, 0.76), vec3(0.97, 0.97, 0.96), 0.40 + 0.60*side);
+      cc += vec3(0.26, 0.18, 0.08)*side*cl;           // sunlit edges
+      c = mix(c, cc, cl*0.9);
+    }
+  }
   return c;
 }
 
@@ -506,7 +517,7 @@ vec3 beachShade(vec3 G, vec3 rd, float dist){
   col = mix(col, vec3(0.93,0.96,0.96)*(0.72 + 0.34*nl), foam*0.75);
 
   // aerial perspective over the wet stones
-  return mix(col, vec3(0.68,0.77,0.84), 1.0 - exp(-dist*0.0022));
+  return mix(col, vec3(0.60,0.72,0.84), 1.0 - exp(-dist*0.0030*uHaze));
 }
 
 void main(){
@@ -642,10 +653,10 @@ void main(){
   vec3 col = F*refl + (1.0-F)*under + spec;
 
   // distant haze over the water
-  float haze = 1.0 - exp(-dist*0.0017);
+  float haze = 1.0 - exp(-dist*0.0016*uHaze);
   float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);
-  vec3 hazeC = vec3(0.55, 0.68, 0.80) + vec3(1.0,0.84,0.62)*(0.20*pow(muh,8.0)+0.26*pow(muh,90.0));
-  col = mix(col, hazeC*0.95, haze*0.55);
+  vec3 hazeC = vec3(0.48, 0.63, 0.81) + vec3(1.0,0.84,0.62)*(0.16*pow(muh,10.0)+0.20*pow(muh,120.0));
+  col = mix(col, hazeC*0.95, haze*0.62);
 
   // sky above horizon
   vec3 skyc = sky(rd);
@@ -913,10 +924,10 @@ function post(t){
 
 /* ---------------- Camera & input ---------------- */
 const SUN_EL = 12*Math.PI/180, SUN_AZ = 17*Math.PI/180;
-const SUNV = [Math.sin(SUN_AZ)*Math.cos(SUN_EL), Math.sin(SUN_EL), -Math.cos(SUN_AZ)*Math.cos(SUN_EL)];
+let SUNV = [Math.sin(SUN_AZ)*Math.cos(SUN_EL), Math.sin(SUN_EL), -Math.cos(SUN_AZ)*Math.cos(SUN_EL)];
 const cam = { yaw: Q.has('yaw')? parseFloat(Q.get('yaw')) : 0.02, pitch: Q.has('pitch')? parseFloat(Q.get('pitch')) : -0.21, vy:0, vp:0, h:1.05 };
 let drag = null, lastTap = null;
-canvas.addEventListener('pointerdown', e => { if (WALL) return; canvas.setPointerCapture(e.pointerId); drag = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t:performance.now()}; });
+canvas.addEventListener('pointerdown', e => { if (!S.pan) return; canvas.setPointerCapture(e.pointerId); drag = {x:e.clientX, y:e.clientY, x0:e.clientX, y0:e.clientY, t:performance.now()}; });
 canvas.addEventListener('pointermove', e => {
   if (!drag) return;
   const k = 1.2/Math.min(innerWidth, innerHeight);
@@ -934,7 +945,7 @@ const $hint = document.getElementById('hint');
 let hintT = setTimeout(hideHint, 6000);
 function hideHint(){ clearTimeout(hintT); $hint.classList.add('off'); }
 if (FIXED_T!==null || WALL) $hint.style.display='none';
-if (Q.has('nocredit')) document.getElementById('credit').style.display='none';
+if (!S.credit) document.getElementById('credit').style.display='none';
 
 function camBasis(t){
   const hy = FIXED_T!==null ? 0 : 1;
@@ -964,6 +975,31 @@ function tapToDrop(sx, sy, B){
   ripActive = 0;
 }
 
+/* ---------------- Live settings ---------------- */
+// Lively calls livelyPropertyListener(name, val) once on load and then on every
+// change in "Customise"; the URL params cover the same knobs for plain browser use.
+function setSun(deg){
+  const el = Math.min(89, Math.max(0.5, +deg || 12))*Math.PI/180, az = SUN_AZ;
+  SUNV[0] = Math.sin(az)*Math.cos(el); SUNV[1] = Math.sin(el); SUNV[2] = -Math.cos(az)*Math.cos(el);
+  S.sun = +deg;
+}
+function applySetting(name, val){
+  switch (String(name).toLowerCase()){
+    case 'clouds':  S.clouds = clamp01(val/100); break;
+    case 'haze':    S.haze   = clamp01(val/100); break;
+    case 'waves':   S.waves  = Math.min(1.8, Math.max(0.15, val/100)); break;
+    case 'sun':     setSun(val); break;
+    case 'quality': FIXED_Q = Math.min(1, Math.max(0.35, val/100)); quality = FIXED_Q; alloc(); break;
+    case 'fps':     FPS_CAP = [30, 60, 90, 120, 0][val|0] !== undefined ? [30, 60, 90, 120, 0][val|0] : 60; break;
+    case 'pan':     S.pan = !!val; break;
+    case 'ripples': S.ripples = !!val; break;
+    case 'credit':  S.credit = !!val; document.getElementById('credit').style.display = val ? '' : 'none'; break;
+  }
+}
+window.livelyPropertyListener = applySetting;
+S.sun = SUN_EL*180/Math.PI;
+if (Q.has('sun')) setSun(parseFloat(Q.get('sun')));
+
 /* ---------------- Loop ---------------- */
 alloc();
 const $dbg = document.getElementById('dbg'); if (DEBUG) $dbg.hidden = false;
@@ -987,7 +1023,7 @@ function frame(now){
   const dxT = Math.round((want[0]-ripCenter[0])/tx), dzT = Math.round((want[1]-ripCenter[1])/tx);
   if (Q.has('tap') && !window.__tapped){ window.__tapped=1; const [x,y]=Q.get('tap').split(',').map(Number); lastTap=[x,y]; }
   if (lastTap){ tapToDrop(lastTap[0], lastTap[1], B); lastTap = null; }
-  if (WALL && t >= nextDrop){
+  if (WALL && S.ripples && t >= nextDrop){
     // a fingertip in the water every couple of seconds keeps the surface alive
     nextDrop = t + 1.1 + Math.random()*2.4;
     drops.push([0.5 + (Math.random()-0.5)*0.62, 0.5 + (Math.random()-0.5)*0.62,
@@ -1008,6 +1044,7 @@ function frame(now){
   gl.uniform3fv(u.uCam, B.pos); gl.uniform3fv(u.uR, B.r); gl.uniform3fv(u.uU, B.u); gl.uniform3fv(u.uF, B.f); gl.uniform3fv(u.uSun, SUNV);
   gl.uniform1f(u.uTanF, Math.tan(VFOV/2)); gl.uniform1f(u.uAspect, W/H); gl.uniform1f(u.uL, L); gl.uniform1f(u.uDepth, DEPTH); gl.uniform1f(u.uTime, t);
   gl.uniform1f(u.uRipSize, RSIZE); gl.uniform2fv(u.uRipCenter, ripCenter); gl.uniform2fv(u.uCausShift, causShift);
+  gl.uniform1f(u.uCloud, S.clouds); gl.uniform1f(u.uHaze, S.haze);
   fullscreen();
   post(t);
 

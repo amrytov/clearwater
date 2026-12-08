@@ -119,24 +119,24 @@ patch('shore-foam',
   }
   vec3 col = F*refl + (1.0-F)*under + spec;`);
 
-// 6) clearer air, deeper sky, sun slightly right of centre ---------------------
+// 6) clear day, deeper sky, sun slightly right of centre ----------------------
 patch('sky',
   `  vec3 zen = vec3(0.11, 0.27, 0.62), hor = vec3(0.66, 0.78, 0.90);
   vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.42));
   c += vec3(1.0, 0.86, 0.66) * (0.22*pow(max(mu,0.),6.) + 0.30*pow(max(mu,0.),64.) + 1.6*pow(max(mu,0.),2400.));`,
-  `  vec3 zen = vec3(0.10, 0.26, 0.62), hor = vec3(0.70, 0.80, 0.88);
-  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.38));
-  c += vec3(1.0, 0.84, 0.62) * (0.14*pow(max(mu,0.),6.) + 0.16*pow(max(mu,0.),90.) + 1.3*pow(max(mu,0.),2400.));`);
+  `  vec3 zen = vec3(0.055, 0.20, 0.60), hor = vec3(0.40, 0.59, 0.83);
+  vec3 c = mix(hor, zen, pow(clamp(e,0.,1.), 0.34));
+  c += vec3(1.0, 0.84, 0.62) * (0.09*pow(max(mu,0.),8.) + 0.12*pow(max(mu,0.),110.) + 1.1*pow(max(mu,0.),2400.));`);
 
 patch('haze',
-  `  float haze = 1.0 - exp(-dist*0.004);
+  `  float haze = 1.0 - exp(-dist*0.004*uHaze);
   float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);
   vec3 hazeC = vec3(0.60, 0.71, 0.82) + vec3(1.0,0.86,0.66)*(0.22*pow(muh,6.0)+0.3*pow(muh,64.0));
-  col = mix(col, hazeC*0.95, haze*0.8);`,
-  `  float haze = 1.0 - exp(-dist*0.0017);
+  col = mix(col, hazeC*0.95, haze*0.65);`,
+  `  float haze = 1.0 - exp(-dist*0.0016*uHaze);
   float muh = max(dot(normalize(vec3(wd.x,0.0,wd.z)), uSun), 0.0);
-  vec3 hazeC = vec3(0.55, 0.68, 0.80) + vec3(1.0,0.84,0.62)*(0.20*pow(muh,8.0)+0.26*pow(muh,90.0));
-  col = mix(col, hazeC*0.95, haze*0.55);`);
+  vec3 hazeC = vec3(0.48, 0.63, 0.81) + vec3(1.0,0.84,0.62)*(0.16*pow(muh,10.0)+0.20*pow(muh,120.0));
+  col = mix(col, hazeC*0.95, haze*0.62);`);
 
 patch('spec-clamp',
   `  vec3 spec = SUN * min(D*Vis*Fh*nl, 12000.0);`,
@@ -170,7 +170,7 @@ patch('land-albedo',
 
 patch('land-aerial',
   `  return mix(col, vec3(0.62,0.72,0.80), 1.0 - exp(-dist*0.004));`,
-  `  return mix(col, vec3(0.68,0.77,0.84), 1.0 - exp(-dist*0.0022));`);
+  `  return mix(col, vec3(0.60,0.72,0.84), 1.0 - exp(-dist*0.0030*uHaze));`);
 
 patch('land-wet',
   `  float wet = smoothstep(2.6, 0.10, dw);
@@ -214,10 +214,6 @@ patch('scatter',
 patch('exposure',
   `pFinal.u.uExp, 0.63);`,
   `pFinal.u.uExp, 0.80);`);
-
-patch('headland',
-  `  land *= mix(1.0, 0.45, back);`,
-  `  land *= mix(1.0, 0.55, back);`);
 
 // 9) real pebble photo instead of the procedural texture ----------------------
 //    the embedded map is 2048², so the texture object has to match

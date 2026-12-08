@@ -1,10 +1,11 @@
-﻿# upstream clone used only as build input
+# upstream clone used only as build input
 repo/
 
 # build/scratch artifacts
 .chr/
 *.tmp
 dist/*.zip
+dist/
 wallpaper/_check*.js
 
 # local render experiments

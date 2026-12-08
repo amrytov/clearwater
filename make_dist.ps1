@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Force -Path $wp | Out-Null
 Copy-Item (Join-Path $root 'wallpaper\clearwater.html') (Join-Path $wp 'Clearwater.html')
 Copy-Item (Join-Path $root 'wallpaper\cyprus.html')    (Join-Path $wp 'Clearwater-Cyprus.html')
 
-foreach ($p in 'install.ps1', 'install.cmd', 'README.txt', 'THIRD-PARTY.txt') {
+foreach ($p in 'install.ps1', 'install.cmd', 'README.txt', 'THIRD-PARTY.txt', 'LivelyProperties.json', 'LivelyProperties-classic.json') {
     Copy-Item (Join-Path $root "packaging\$p") (Join-Path $dist $p)
 }
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $dist 'LICENSE.txt')
