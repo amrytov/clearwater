@@ -1,3 +1,22 @@
+﻿# upstream clone used only as build input
+repo/
+
+# build/scratch artifacts
+.chr/
+*.tmp
+dist/*.zip
+wallpaper/_check*.js
+
+# local render experiments
+v*.png
+crop*.png
+hud*.jpg
+hud*_crop.png
+cyprus-1080.jpg
+lively_final.jpg
+cyprus-final.jpg
+
+# upstream
 .DS_Store
 *.pyc
 __pycache__/

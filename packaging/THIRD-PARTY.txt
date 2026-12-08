@@ -1,0 +1,30 @@
+﻿Clearwater — third-party assets and licenses
+============================================
+
+1. Rendering code
+-----------------
+Clearwater, real-time shallow water, WebGL2.
+  Author:  Aurélien Gimazane (Lumaris) — https://x.com/Aurelien_Gz
+  Source:  https://github.com/Aureliengmz/clearwater
+  License: MIT (see LICENSE in the repository root)
+
+This distribution ships a modified build of that single-file renderer
+(wallpaper mode: no pointer input, ambient ripples, fixed frame pacing,
+screen-resolution render scale) plus a second scene ("Cyprus": low sun,
+pebble beach with a weak surf, real pebble textures).
+
+2. Textures
+-----------
+Pebble albedo and normal map: Poly Haven, asset "ganges_river_pebbles"
+  https://polyhaven.com/a/ganges_river_pebbles
+  License: CC0 1.0 Universal (public domain dedication)
+  Changes: resized (2048² albedo, 1024² normal) and re-encoded as JPEG,
+           embedded as base64 inside the HTML build.
+
+3. Runtime
+----------
+WebView2 Runtime (Microsoft), Lively Wallpaper (rocksdanister, GPL-3.0) —
+installed separately, not bundled here.
+
+No other third-party code or assets are included. There are no webfonts,
+no icon sets and no downloaded meshes.
